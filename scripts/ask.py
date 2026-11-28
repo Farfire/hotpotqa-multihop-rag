@@ -13,7 +13,6 @@ import textwrap
 from pathlib import Path
 
 from rag.cli import add_retrieval_args, load_retriever
-
 from rag.config import INDEX_DIR
 from rag.data import Example, load_examples
 from rag.generate import GenerationUnavailable, generate_answer
