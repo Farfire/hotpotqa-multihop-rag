@@ -1,5 +1,7 @@
 # HotpotQA Multi-Hop RAG
 
+[![CI](https://github.com/Farfire/hotpotqa-multihop-rag/actions/workflows/ci.yml/badge.svg)](https://github.com/Farfire/hotpotqa-multihop-rag/actions/workflows/ci.yml)
+
 A small, reproducible retrieval-augmented generation project for HotpotQA. It compares three explicit retrieval pipelines over Wikipedia paragraphs: dense E5 search, E5 + BM25 rank fusion, and hybrid retrieval followed by evidence-grounded query rewriting.
 
 ## Results at a glance
