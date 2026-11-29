@@ -20,6 +20,17 @@ import re
 from .data import Passage
 
 CONTEXT_VERSION = "inbound-mentions-v1"
+# Anthropic's contextual-retrieval prompt, verbatim apart from the tags' content.
+SITUATE_PROMPT = """<document>
+{document}
+</document>
+Here is the chunk we want to situate within the whole document
+<chunk>
+{chunk}
+</chunk>
+Please give a short succinct context to situate this chunk within the overall document \
+for the purposes of improving search retrieval of the chunk. \
+Answer only with the succinct context and nothing else."""
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 
 
@@ -72,3 +83,15 @@ def inbound_contexts(
         joined = " | ".join(f"{title}: {sentence}" for title, sentence in chosen)
         contexts.append(f"Mentioned in: {joined}" if chosen else "")
     return contexts
+
+
+def support(context: str, document: str) -> float:
+    """Share of the context's entity-like tokens (capitalised words, numbers) found in the source.
+
+    A cheap faithfulness proxy: names, dates and figures the generator took from
+    its own knowledge lower it. Ordinary paraphrase does not.
+    """
+    tokens = re.findall(r"\b(?:[A-Z][\w'’-]+|\d+)\b", context)[1:]  # skip the first word
+    if not tokens:
+        return 1.0
+    return sum(token in document for token in tokens) / len(tokens)

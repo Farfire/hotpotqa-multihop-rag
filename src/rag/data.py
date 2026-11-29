@@ -101,14 +101,14 @@ def load_examples(split: str = "validation", limit: int = 200) -> list[Example]:
     return examples
 
 
-def load_passages(split: str = "validation", limit: int = 200) -> list[Passage]:
+def load_passages(split: str = "validation", limit: int = 200, offset: int = 0) -> list[Passage]:
     """Build the retrieval corpus from the same rows `load_examples` reads.
 
     Titles are unique in HotpotQA, so we deduplicate on title: the same
     paragraph often appears as a distractor for several different questions.
     """
     seen: dict[str, Passage] = {}
-    for row in _iter_rows(split, limit):
+    for row in list(_iter_rows(split, offset + limit))[offset:]:
         titles = row["context"]["title"]
         sentence_lists = row["context"]["sentences"]
         for title, sentences in zip(titles, sentence_lists):

@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from rag.context import inbound_contexts
+from rag.context import SITUATE_PROMPT, inbound_contexts, support
 from rag.data import Passage, load_passages
 from rag.index import VectorIndex
 from rag.sparse import BM25Index
@@ -74,6 +74,17 @@ class ContextTests(unittest.TestCase):
             index.save(Path(directory))
             loaded = VectorIndex.load(Path(directory)).passages
         self.assertEqual([p.context for p in loaded], ["", "Mentioned in: Zanzibarian", ""])
+
+    def test_support_flags_words_missing_from_the_source(self):
+        document = "Jane Austen was an English novelist who wrote Emma."
+        self.assertEqual(support("A novelist who wrote Emma, born English", document), 1.0)
+        self.assertEqual(support("A painter born in France in 1900", document), 0.0)
+        self.assertEqual(support("", document), 1.0)
+
+    def test_situate_prompt_holds_only_document_and_chunk(self):
+        prompt = SITUATE_PROMPT.format(document="DOC", chunk="CHUNK")
+        self.assertIn("<document>\nDOC\n</document>", prompt)
+        self.assertIn("<chunk>\nCHUNK\n</chunk>", prompt)
 
 
 if __name__ == "__main__":

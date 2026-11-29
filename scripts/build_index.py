@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import json
 import time
 from pathlib import Path
 
@@ -48,6 +49,13 @@ def parse_args() -> argparse.Namespace:
         default=None,
         help="reuse the exact corpus (order included) of an existing index instead of --n rows",
     )
+    parser.add_argument("--offset", type=int, default=0, help="first dataset row of the corpus")
+    parser.add_argument(
+        "--context-file",
+        type=Path,
+        default=None,
+        help="JSON {title: context} from build_situated_context.py (overrides --context)",
+    )
     return parser.parse_args()
 
 
@@ -63,7 +71,7 @@ def main() -> None:
         ]
     else:
         print(f"loading {args.n} examples from {args.split} ...")
-        passages = load_passages(split=args.split, limit=args.n)
+        passages = load_passages(split=args.split, limit=args.n, offset=args.offset)
     print(f"corpus: {len(passages)} unique paragraphs")
     context_seconds = 0.0
     if args.context == "inbound":
@@ -73,6 +81,9 @@ def main() -> None:
         passages = [dataclasses.replace(p, context=c) for p, c in zip(passages, contexts)]
         enriched = sum(bool(c) for c in contexts)
         print(f"context: {enriched}/{len(passages)} passages enriched in {context_seconds:.1f}s")
+    if args.context_file:
+        contexts = json.loads(args.context_file.read_text(encoding="utf-8"))
+        passages = [dataclasses.replace(p, context=contexts.get(p.title, "")) for p in passages]
 
     tokenizer = load_tokenizer(config)
     encoder = load_encoder(config, checkpoint=args.checkpoint)
@@ -101,7 +112,12 @@ def main() -> None:
         "split": args.split,
         "n": None if args.passages_from else args.n,
         "passages_from": str(args.passages_from) if args.passages_from else None,
-        "context": CONTEXT_VERSION if args.context == "inbound" else "none",
+        "offset": args.offset,
+        "context": str(args.context_file)
+        if args.context_file
+        else CONTEXT_VERSION
+        if args.context == "inbound"
+        else "none",
         "context_seconds": context_seconds,
         "embedding_seconds": elapsed,
         "device": config.device.type,

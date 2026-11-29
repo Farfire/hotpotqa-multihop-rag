@@ -18,7 +18,7 @@ All methods share `intfloat/e5-base-v2` and the included hard-negative-trained c
 
 ## Contextual retrieval (optional index-time context)
 
-`build_index.py --context inbound` appends, to each passage's indexed text, up to three sentences from other corpus passages that mention its title. This context goes into the E5 embedding and BM25 only. It uses no LLM and no labels. On the same 200 questions, it raised top-2 retrieval (dense 60.0% to 63.5%) and first-hop coverage, but left top-5 unchanged. See [the contextual retrieval results](results/contextual-retrieval.md).
+`build_index.py --context inbound` appends, to each passage's indexed text, up to three sentences from other corpus passages that mention its title. This context goes into the E5 embedding and BM25 only. It uses no LLM and no labels. On the same 200 questions, it raised top-2 retrieval (dense 60.0% to 63.5%) and first-hop coverage, but left top-5 unchanged. `scripts/build_situated_context.py` implements Anthropic's original method instead. It situates each paragraph in its full 2017 Wikipedia article with a local LLM, and is passed to the index builder with `--context-file`. On a 100-question sample it raised dense top-2 from 66% to 73%. See [the contextual retrieval results](results/contextual-retrieval.md).
 
 ## Quick start
 
