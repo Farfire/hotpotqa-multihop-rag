@@ -16,6 +16,10 @@ On a completed 200-question HotpotQA validation slice, the query-rewrite pipelin
 
 All methods share `intfloat/e5-base-v2` and the included hard-negative-trained cross-encoder. Device selection uses Apple MPS when available, then NVIDIA CUDA, then CPU.
 
+## Contextual retrieval (optional index-time context)
+
+`build_index.py --context inbound` appends, to each passage's indexed text, up to three sentences from other corpus passages that mention its title. This context goes into the E5 embedding and BM25 only. It uses no LLM and no labels. On the same 200 questions, it raised top-2 retrieval (dense 60.0% to 63.5%) and first-hop coverage, but left top-5 unchanged. See [the contextual retrieval results](results/contextual-retrieval.md).
+
 ## Quick start
 
 Python 3.10+ is required. From the repository root:
@@ -82,6 +86,8 @@ The script writes incremental per-question records, settings, a summary, and a M
 - `scripts/build_index.py` — build a local paragraph index.
 - `scripts/fix_macos_openmp.py` — macOS-only repair for duplicate OpenMP runtimes inside this virtual environment.
 - `scripts/compare_architectures.py` — resumable paired retrieval evaluation.
+- `scripts/compare_contextual.py` — paired benchmark of plain vs contextual indexes.
+- `src/rag/context.py` — leakage-free index-time context from inbound title mentions.
 - `models/reranker-hardneg/` — the 87 MiB fine-tuned cross-encoder checkpoint used by the reported benchmark.
 - `results/benchmark-results.md` — final benchmark and latency findings.
 

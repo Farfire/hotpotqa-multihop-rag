@@ -117,7 +117,10 @@ class VectorIndex:
     def save(self, directory: Path) -> None:
         directory.mkdir(parents=True, exist_ok=True)
         faiss.write_index(self.index, str(directory / INDEX_FILENAME))
-        payload = [{"title": p.title, "text": p.text} for p in self.passages]
+        payload = [
+            {"title": p.title, "text": p.text, **({"context": p.context} if p.context else {})}
+            for p in self.passages
+        ]
         (directory / PASSAGES_FILENAME).write_text(
             json.dumps(payload, ensure_ascii=False), encoding="utf-8"
         )
@@ -132,7 +135,7 @@ class VectorIndex:
             raise FileNotFoundError(f"No index at {directory}. Run scripts/build_index.py first.")
         index = faiss.read_index(str(index_path))
         payload = json.loads((directory / PASSAGES_FILENAME).read_text(encoding="utf-8"))
-        passages = [Passage(title=p["title"], text=p["text"]) for p in payload]
+        passages = [Passage(p["title"], p["text"], p.get("context", "")) for p in payload]
 
         meta_path = directory / META_FILENAME
         fingerprint = ""

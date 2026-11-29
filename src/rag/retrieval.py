@@ -7,10 +7,10 @@ corpus-title mentions in retrieved text and also runs a contextual dense query.
 from __future__ import annotations
 
 import html
-import re
 from dataclasses import dataclass
 
 from .config import EncoderConfig
+from .context import TitleMatcher
 from .encoder import encode
 from .index import Hit, VectorIndex, encoder_fingerprint
 from .rerank import Reranker
@@ -64,14 +64,7 @@ class Retriever:
         self.hops, self.bridge_count = hops, bridge_count
         self.use_bm25, self.rrf_k = use_bm25, rrf_k
         self.bm25 = BM25Index(index) if use_bm25 else None
-        self.title_patterns: dict[tuple[str, ...], list[tuple[int, str, re.Pattern[str]]]] = {}
-        for pos, passage in enumerate(index.passages):
-            title = html.unescape(passage.title)
-            tokens = tuple(re.findall(r"\w+", title.casefold()))
-            if len(title) >= 3 and tokens:
-                pattern = re.compile(r"(?<!\w)" + re.escape(title) + r"(?!\w)", re.I)
-                self.title_patterns.setdefault(tokens, []).append((pos, passage.title, pattern))
-        self.max_title_tokens = max((len(tokens) for tokens in self.title_patterns), default=0)
+        self.titles = TitleMatcher(index.passages)
 
     def dense(self, question: str, k: int) -> list[Hit]:
         vectors = encode(self.encoder, [question], self.tokenizer, self.config, role="query")
@@ -90,16 +83,9 @@ class Retriever:
         )
 
     def _mentioned_titles(self, text: str, anchor_title: str) -> list[Hit]:
-        """Find exact title mentions by checking only matching token n-grams."""
-        words = [m.group(0) for m in re.finditer(r"\w+", text.casefold())]
-        found: dict[int, Hit] = {}
-        for start in range(len(words)):
-            for width in range(1, min(self.max_title_tokens, len(words) - start) + 1):
-                entries = self.title_patterns.get(tuple(words[start : start + width]), ())
-                for pos, title, pattern in entries:
-                    if title != anchor_title and pos not in found and pattern.search(text):
-                        found[pos] = Hit(self.index.passages[pos], 0.0)
-        return [found[pos] for pos in sorted(found)]
+        return [
+            Hit(self.index.passages[pos], 0.0) for pos in self.titles.mentions(text, anchor_title)
+        ]
 
     def retrieve(self, question: str, k: int = 5) -> RetrievalResult:
         if k < 1 or k > self.candidate_count:
