@@ -1,5 +1,7 @@
 # Contextual retrieval (index-time document context)
 
+> **Superseded by [final-evaluation.md](final-evaluation.md).** The larger, held-out evaluation confirms the stage-level inbound-context gains but finds no final top-5 effect. The situated-context top-2 gain reported below did **not** replicate on 200 fresh questions.
+
 Two variants are reported: **inbound-mention context** on the full 48k benchmark corpus, and **situated context from the full source article** (Anthropic's method, local LLM) on a controlled 100-question sample, [below](#situated-context-from-the-full-source-article-anthropics-method-controlled-sample).
 
 ## Headline

@@ -18,7 +18,9 @@ All methods share `intfloat/e5-base-v2` and the included hard-negative-trained c
 
 ## Contextual retrieval (optional index-time context)
 
-`build_index.py --context inbound` appends, to each passage's indexed text, up to three sentences from other corpus passages that mention its title. This context goes into the E5 embedding and BM25 only. It uses no LLM and no labels. On the same 200 questions, it raised top-2 retrieval (dense 60.0% to 63.5%) and first-hop coverage, but left top-5 unchanged. `scripts/build_situated_context.py` implements Anthropic's original method instead. It situates each paragraph in its full 2017 Wikipedia article with a local LLM, and is passed to the index builder with `--context-file`. On a 100-question sample it raised dense top-2 from 66% to 73%. See [the contextual retrieval results](results/contextual-retrieval.md).
+`build_index.py --context inbound` appends, to each passage's indexed text, sentences from other passages that mention its title. `scripts/build_situated_context.py` instead writes Anthropic-style context from the full 2017 Wikipedia article with a local LLM, passed to the index builder with `--context-file`. Context feeds E5 and BM25 only.
+
+In a paired evaluation on 1,000 questions, inbound context raised candidate recall by 6–8 points and reranked top-5 by about 4 points, but **did not change final top-5**: the second hop already recovers those passages. LLM context showed no gain on fresh questions. Query rewriting remains the only method that raises final top-5. Full results, the final pipeline and limitations are in [the final evaluation](results/final-evaluation.md).
 
 ## Quick start
 

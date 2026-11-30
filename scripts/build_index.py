@@ -14,6 +14,8 @@ import json
 import time
 from pathlib import Path
 
+import numpy as np
+
 from rag.config import CHECKPOINT_PATH, INDEX_DIR, EncoderConfig
 from rag.context import CONTEXT_VERSION, inbound_contexts
 from rag.data import load_passages
@@ -54,7 +56,13 @@ def parse_args() -> argparse.Namespace:
         "--context-file",
         type=Path,
         default=None,
-        help="JSON {title: context} from build_situated_context.py (overrides --context)",
+        help="JSON {title: context} from build_situated_context.py (joined after --context)",
+    )
+    parser.add_argument(
+        "--reuse-embeddings",
+        type=Path,
+        default=None,
+        help="copy vectors from an index built with the same encoder when the indexed text matches",
     )
     return parser.parse_args()
 
@@ -83,28 +91,45 @@ def main() -> None:
         print(f"context: {enriched}/{len(passages)} passages enriched in {context_seconds:.1f}s")
     if args.context_file:
         contexts = json.loads(args.context_file.read_text(encoding="utf-8"))
-        passages = [dataclasses.replace(p, context=contexts.get(p.title, "")) for p in passages]
+        passages = [
+            dataclasses.replace(
+                p, context="\n".join(c for c in (p.context, contexts.get(p.title, "")) if c)
+            )
+            for p in passages
+        ]
 
     tokenizer = load_tokenizer(config)
     encoder = load_encoder(config, checkpoint=args.checkpoint)
     if args.checkpoint:
         print(f"using fine-tuned weights from {args.checkpoint}")
 
-    print("encoding ...")
+    fingerprint = encoder_fingerprint(config.model_name, args.checkpoint, config.max_length)
+    texts = [p.to_index_text() for p in passages]
+    embeddings = np.zeros((len(texts), encoder.embedding_dim), dtype=np.float32)
+    todo = list(range(len(texts)))
+    if args.reuse_embeddings:
+        donor = VectorIndex.load(args.reuse_embeddings)
+        donor.check_fingerprint(fingerprint)
+        rows = {p.to_index_text(): i for i, p in enumerate(donor.passages)}
+        todo = []
+        for i, text in enumerate(texts):
+            if text in rows:
+                embeddings[i] = donor.index.reconstruct(rows[text])
+            else:
+                todo.append(i)
+        print(f"reused {len(texts) - len(todo)} vectors from {args.reuse_embeddings}")
+
+    print(f"encoding {len(todo)} passages ...")
     started = time.perf_counter()
-    embeddings = encode(
-        encoder,
-        [p.to_index_text() for p in passages],
-        tokenizer,
-        config,
-        progress_every=10,
-    )
+    if todo:
+        embeddings[todo] = encode(
+            encoder, [texts[i] for i in todo], tokenizer, config, progress_every=10
+        )
     elapsed = time.perf_counter() - started
     print(f"embeddings: {embeddings.shape} in {elapsed:.1f}s")
 
-    # Record which weights produced these vectors, so a later search with
-    # different weights fails loudly instead of returning quiet nonsense.
-    fingerprint = encoder_fingerprint(config.model_name, args.checkpoint, config.max_length)
+    # The fingerprint records which weights produced these vectors, so a later
+    # search with different weights fails loudly instead of returning nonsense.
     index = VectorIndex.build(embeddings, passages, fingerprint)
     index.metadata = {
         "model_name": config.model_name,
@@ -120,6 +145,7 @@ def main() -> None:
         else "none",
         "context_seconds": context_seconds,
         "embedding_seconds": elapsed,
+        "reused_embeddings": len(texts) - len(todo),
         "device": config.device.type,
     }
     index.save(args.out)

@@ -35,7 +35,7 @@ USER_AGENT = "hotpotqa-contextual-research/0.1 (offline retrieval benchmark)"
 TLS = ssl.create_default_context(cafile=certifi.where())
 
 
-def fetch_article(title: str) -> dict:
+def fetch_article(title: str, redirects_left: int = 2) -> dict:
     """Plain text of the last revision before SNAPSHOT, following redirects."""
     query = urllib.parse.urlencode(
         {
@@ -69,7 +69,9 @@ def fetch_article(title: str) -> dict:
     if wikitext.lstrip().upper().startswith("#REDIRECT"):
         # A 2017 redirect: follow its target once at the same snapshot.
         target = mwparserfromhell.parse(wikitext).filter_wikilinks()
-        return fetch_article(str(target[0].title)) if target else {"text": ""}
+        if not target or redirects_left == 0:  # dangling redirect or redirect loop
+            return {"title": title, "timestamp": None, "text": ""}
+        return fetch_article(str(target[0].title), redirects_left - 1)
     return {
         "title": page["title"],
         "timestamp": revision["timestamp"],
@@ -87,14 +89,17 @@ def main():
     p.add_argument("--model", default="mlx-community/Qwen2.5-3B-Instruct-4bit")
     p.add_argument("--document-chars", type=int, default=6000)
     p.add_argument("--max-tokens", type=int, default=100)
+    p.add_argument("--fetch-only", action="store_true", help="cache articles; no generation")
     args = p.parse_args()
-    from mlx_lm import generate, load  # optional dependency
 
     passages = VectorIndex.load(args.index).passages
     articles_dir, contexts_dir = args.cache / "articles", args.cache / "contexts" / args.model
     articles_dir.mkdir(parents=True, exist_ok=True)
     contexts_dir.mkdir(parents=True, exist_ok=True)
-    model, tokenizer = load(args.model)
+    if not args.fetch_only:
+        from mlx_lm import generate, load  # optional dependency
+
+        model, tokenizer = load(args.model)
 
     contexts, rows, fetch_seconds, generate_seconds = {}, [], 0.0, 0.0
     for i, passage in enumerate(passages, 1):
@@ -107,6 +112,8 @@ def main():
         article = json.loads(article_path.read_text())
         document = article["text"][: args.document_chars]
         context_path = contexts_dir / f"{key}.json"
+        if args.fetch_only:
+            continue
         if not document:
             row = {"title": passage.title, "context": "", "missing_article": True}
         elif context_path.exists():
@@ -144,6 +151,9 @@ def main():
         if i % 25 == 0:
             print(f"{i}/{len(passages)}", flush=True)
 
+    if args.fetch_only:
+        print(f"fetched {len(passages)} articles in {fetch_seconds:.0f}s")
+        return
     args.out.write_text(json.dumps(contexts, ensure_ascii=False, indent=0))
     generated = [r for r in rows if r.get("context")]
     stats = {
