@@ -140,12 +140,13 @@ The rewrite gain appears only after the second hop (candidates and reranked top-
 ## Reproduce
 
 ```bash
-# Tier R (needs the published index and its rewrite cache from the hotpotqa-rag artifacts)
-python scripts/compare_contextual.py --base <published index> --ctx inbound=artifacts/benchmark-index-ctx \
-  --rewrite-cache <published rewrite-cache> --n 200 --offset 5050 --range-size 200 --seed 20261023 \
+# Tier R: the published index and its rewrite cache are preserved in the sibling hotpotqa-rag-archive folder
+P=../hotpotqa-rag-archive/artifacts/three-architectures-200-20261023
+python scripts/compare_contextual.py --base $P/index --ctx inbound=artifacts/benchmark-index-ctx \
+  --rewrite-cache $P/rewrite-cache --n 200 --offset 5050 --range-size 200 --seed 20261023 \
   --dataset-limit 5250 --cost-sample 300 --out artifacts/evalR-rewrite-200
 # Tier A
-python scripts/build_index.py --n 6050 --reuse-embeddings <published index> --out artifacts/evalA-base
+python scripts/build_index.py --n 6050 --reuse-embeddings $P/index --out artifacts/evalA-base
 python scripts/build_index.py --passages-from artifacts/evalA-base --context inbound --reuse-embeddings artifacts/evalA-base --out artifacts/evalA-inbound
 python scripts/compare_contextual.py --base artifacts/evalA-base --ctx inbound=artifacts/evalA-inbound --n 1000 --offset 5050 \
   --range-size 1000 --seed 20261130 --dataset-limit 6050 --subset seen200=5050:5250 --subset fresh800=5250:6050 --out artifacts/evalA-1000

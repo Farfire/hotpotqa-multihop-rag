@@ -21,7 +21,7 @@ These are retrieval metrics on one 200-question slice, not answer accuracy.
 | Query rewriting | Yes, Gemini follow-up queries grounded in retrieved evidence | `src/rag/architectures/` |
 | **Document-context enrichment before indexing** | **No.** Only the title was prepended (`Passage.to_document`) | new: `src/rag/context.py` |
 
-The difference from query rewriting: the second hop's "Known context" and Gemini rewriting change the **query** at search time, once per question. Contextual retrieval changes the **indexed document** once, offline, so every later query sees the enriched text in both the E5 embedding and the BM25 index. The sibling repository `Farfire/hotpotqa-rag` (including its `wip/unsaved-local-work` branch) has the same components and also no index-time enrichment; its "contextual" training pairs are query-side.
+The difference from query rewriting: the second hop's "Known context" and Gemini rewriting change the **query** at search time, once per question. Contextual retrieval changes the **indexed document** once, offline, so every later query sees the enriched text in both the E5 embedding and the BM25 index. The retired sibling repository `hotpotqa-rag` (including its `wip/unsaved-local-work` branch) had the same components and also no index-time enrichment; its "contextual" training pairs are query-side. It is preserved as a git bundle plus artifacts in the local `hotpotqa-rag-archive` folder.
 
 ## Method
 
@@ -43,7 +43,7 @@ The context reads only passage titles and texts. It never sees questions, answer
 ## Setup (controlled)
 
 - Questions: the same 200 validation rows `[5050, 5250)`, seed `20261023`, as the published benchmark.
-- Corpus: the published 48,466-paragraph benchmark index, reused unchanged as the baseline (passages.json sha256 `d526155b8448…` in `contextual-retrieval.json`). The contextual index re-embeds the **same passages in the same order** (`build_index.py --passages-from … --context inbound`).
+- Corpus: the published 48,466-paragraph benchmark index, reused unchanged as the baseline (passages.json sha256 `d526155b8448…` in `contextual-retrieval.json`; preserved in `hotpotqa-rag-archive/artifacts/three-architectures-200-20261023/index`). The contextual index re-embeds the **same passages in the same order** (`build_index.py --passages-from … --context inbound`).
 - Shared settings: `intfloat/e5-base-v2` (512 tokens), the bundled `models/reranker-hardneg` (same checksum as the published run), 50 candidates, 2 hops, RRF k=60, Apple M1 Pro (MPS). Configuration order rotates per question.
 - `hybrid_ctx_bm25_only` uses the plain dense vectors with the enriched BM25 text, which isolates the BM25 effect.
 
