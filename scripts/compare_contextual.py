@@ -116,7 +116,7 @@ def summarize(records, configs, ids, seed):
         statuses = [r["rewrite_status"] for r in rows if r.get("rewrite_status")]
         if statuses:
             metrics[name]["rewrite_status"] = {s: statuses.count(s) for s in set(statuses)}
-    for name, *_, against in configs:
+    for name, _, _, _, against, *_ in configs:
         if not against:
             continue
         paired[f"{name}_vs_{against}"] = {}
@@ -151,6 +151,9 @@ def main():
     p.add_argument("--seed", type=int, default=20261023)
     p.add_argument("--dataset-limit", type=int, default=5250)
     p.add_argument("--cost-sample", type=int, default=500)
+    p.add_argument(
+        "--one-hop", action="store_true", help="also run dense/hybrid (± each context) with hops=1"
+    )
     p.add_argument("--out", type=Path, required=True)
     args = p.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
@@ -185,8 +188,13 @@ def main():
     if any(not set(q[4]) <= titles for q in questions):
         raise SystemExit("corpus lacks gold paragraphs")
 
-    # (name, index, BM25?, rewrite?, compared against)
+    # (name, index, BM25?, rewrite?, compared against[, hops])
     configs = [("dense_base", base, False, False, None), ("hybrid_base", base, True, False, None)]
+    if args.one_hop:
+        configs += [
+            ("dense_base_1hop", base, False, False, "dense_base", 1),
+            ("hybrid_base_1hop", base, True, False, "hybrid_base", 1),
+        ]
     for name, index in contexts.items():
         # Plain dense vectors with enriched BM25 text isolates the BM25 effect.
         mixed = VectorIndex(base.index, index.passages, base.fingerprint, base.metadata)
@@ -195,6 +203,11 @@ def main():
             (f"hybrid_{name}", index, True, False, "hybrid_base"),
             (f"hybrid_{name}_bm25_only", mixed, True, False, "hybrid_base"),
         ]
+        if args.one_hop:
+            configs += [
+                (f"dense_{name}_1hop", index, False, False, "dense_base_1hop", 1),
+                (f"hybrid_{name}_1hop", index, True, False, "hybrid_base_1hop", 1),
+            ]
     if args.rewrite_cache:
         configs.append(("query_rewrite_base", base, True, True, "hybrid_base"))
         configs += [
@@ -206,25 +219,27 @@ def main():
     reranker = Reranker(selected_reranker())
     rewriter = CachedRewriter(args.rewrite_cache) if args.rewrite_cache else None
     engines, bm25_seconds = {}, {}
-    for name, index, use_bm25, _, _ in configs:
-        key = (id(index), use_bm25)
+    hops_of = {c[0]: (c[5] if len(c) > 5 else 2) for c in configs}
+    for name, index, use_bm25, *_ in configs:
+        key = (id(index), use_bm25, hops_of[name])
         if key not in engines:
             started = time.perf_counter()
             engines[key] = Retriever(
                 index, encoder, tokenizer, config,
-                reranker=reranker, candidates=50, hops=2, use_bm25=use_bm25, rrf_k=60,
+                reranker=reranker, candidates=50, hops=key[2], use_bm25=use_bm25, rrf_k=60,
             )  # fmt: skip
             if use_bm25:
                 bm25_seconds[name] = time.perf_counter() - started
             engines[key].retrieve("warm-up question", 20)
 
     records = []
+    sink = (args.out / "records.jsonl").open("w")  # written as we go: interruptions keep work
     names = [c[0] for c in configs]
     spec = {c[0]: c for c in configs}
     for i, (row, qid, question, answer, gold) in enumerate(questions):
         for name in names[i % len(names) :] + names[: i % len(names)]:  # rotate for timing
-            _, index, use_bm25, rewrite, _ = spec[name]
-            engine = engines[(id(index), use_bm25)]
+            _, index, use_bm25, rewrite, *_ = spec[name]
+            engine = engines[(id(index), use_bm25, hops_of[name])]
             started = time.perf_counter()
             if rewrite:
                 result = retrieve_query_rewrite(engine, rewriter, question, 20)
@@ -238,8 +253,10 @@ def main():
                     "id": qid,
                     "config": name,
                     "question": question,
+                    "answer": answer,
                     "gold_titles": gold,
                     "hits": [h.passage.title for h in result.hits],
+                    "first_hop": [h.passage.title for h in result.first_hop[:5]],
                     "stages": stage_flags(gold, result),
                     "seconds": seconds,
                     "rewrite_status": (
@@ -247,10 +264,11 @@ def main():
                     ),
                 }
             )
+            sink.write(json.dumps(records[-1], ensure_ascii=False) + "\n")
         if (i + 1) % 50 == 0:
+            sink.flush()
             print(f"{i + 1}/{len(questions)}", flush=True)
-    with (args.out / "records.jsonl").open("w") as f:
-        f.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in records)
+    sink.close()
 
     ids = [q[1] for q in questions]
     results = {"all": summarize(records, configs, ids, args.seed)}
@@ -352,7 +370,7 @@ def main():
             "rewrite_model": MODEL if args.rewrite_cache else None,
             "device": str(config.device),
             "candidates": 50,
-            "hops": 2,
+            "hops": {name: hops_of[name] for name in names},
             "rrf_k": 60,
         },
         "results": results,
