@@ -18,11 +18,11 @@ def tokenize(text: str) -> list[str]:
 
 
 class BM25Index:
-    """In-memory BM25 index over the same title-plus-paragraph documents as E5."""
+    """In-memory BM25 index over the same index text (title, paragraph, context) as E5."""
 
     def __init__(self, index: VectorIndex) -> None:
         self.index = index
-        self._bm25 = BM25Okapi([tokenize(p.to_document()) for p in index.passages])
+        self._bm25 = BM25Okapi([tokenize(p.to_index_text()) for p in index.passages])
         # Store an inverted index so a query touches only documents containing
         # its terms. This is algebraically identical to rank_bm25's dense
         # zero-filled scan, but avoids iterating over every document per term.

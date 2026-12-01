@@ -1,4 +1,8 @@
-"""Normalized answer exact match and HotpotQA-style token overlap F1."""
+"""HotpotQA answer metrics: normalized exact match and token precision/recall/F1.
+
+Mirrors the official `hotpot_evaluate_v1.py` answer scoring (yes/no/noanswer get
+no partial credit), plus stripping of numeric citations like "[1]".
+"""
 
 import re
 import string
@@ -13,12 +17,20 @@ def normalize_answer(answer: str) -> str:
 
 
 def score_answer(prediction: str, gold: str) -> dict[str, float]:
-    """Score a single reference; enforce exact yes/no/noanswer agreement for F1."""
+    """Exact match, token precision, recall and F1 against a single reference."""
     predicted, expected = normalize_answer(prediction), normalize_answer(gold)
     exact = float(predicted == expected)
+    zero = {"em": exact, "precision": exact, "recall": exact, "f1": exact}
     special = ("yes", "no", "noanswer")
     if predicted != expected and (predicted in special or expected in special):
-        return {"em": exact, "f1": 0.0}
+        return zero
     overlap = sum((Counter(predicted.split()) & Counter(expected.split())).values())
-    f1 = 2 * overlap / (len(predicted.split()) + len(expected.split())) if overlap else exact
-    return {"em": exact, "f1": f1}
+    if not overlap:
+        return zero
+    precision, recall = overlap / len(predicted.split()), overlap / len(expected.split())
+    return {
+        "em": exact,
+        "precision": precision,
+        "recall": recall,
+        "f1": 2 * precision * recall / (precision + recall),
+    }

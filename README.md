@@ -2,19 +2,40 @@
 
 [![CI](https://github.com/Farfire/hotpotqa-multihop-rag/actions/workflows/ci.yml/badge.svg)](https://github.com/Farfire/hotpotqa-multihop-rag/actions/workflows/ci.yml)
 
-A small, reproducible retrieval-augmented generation project for HotpotQA. It compares three explicit retrieval pipelines over Wikipedia paragraphs: dense E5 search, E5 + BM25 rank fusion, and hybrid retrieval followed by evidence-grounded query rewriting.
+An end-to-end, reproducible retrieval-augmented generation (RAG) system for HotpotQA. It combines dense and lexical search, a fine-tuned reranker, two-hop evidence expansion, and optional evidence-grounded query rewriting and contextual retrieval.
 
-## Results at a glance
+## Architecture & Technologies Used
 
-On a completed 200-question HotpotQA validation slice, the query-rewrite pipeline placed both supporting paragraphs in its top five for **94.0%** of questions, versus **90.0%** for hybrid and **89.5%** for dense retrieval. The query-rewrite pipeline averaged **4.74 seconds/question** in that run; dense and hybrid averaged **0.44s** and **0.40s**. These are retrieval metrics, not answer accuracy. See [the complete results and limitations](results/benchmark-results.md).
+- **Dense embeddings and vector search:** `intfloat/e5-base-v2` encodes questions and Wikipedia paragraphs; **FAISS** retrieves nearest neighbors.
+- **Sparse lexical search and hybrid fusion:** **BM25** retrieves keyword matches; **Reciprocal-Rank Fusion (RRF)** combines dense and sparse rankings.
+- **Fine-tuned cross-encoder reranker:** `cross-encoder/ms-marco-MiniLM-L6-v2`, fine-tuned with HotpotQA hard negatives, reranks candidate paragraphs.
+- **Multi-hop (2-hop) retrieval:** follows exact title mentions from top-ranked evidence, then reranks the second-hop candidates against the question and first-hop context.
+- **Evidence-grounded query rewriting:** **Gemini** proposes follow-up queries only when retrieved quotes support an entity link; the new evidence is merged with the original ranking.
+- **Contextual retrieval (ablated):** tests free inbound-mention context and Anthropic-style situated context generated locally by **Qwen2.5-3B**. Context is appended at indexing time for E5/BM25; the reranker and second hop use the original paragraph text.
 
-## What each method does
+## Results & Query Latency
 
-1. **Dense (`dense`)** — E5 embeds the question and paragraphs; FAISS returns the nearest 50 paragraph vectors; a cross-encoder reranks those candidates; a second retrieval pass searches from linked passage titles; then the cross-encoder ranks the expanded pool.
-2. **Hybrid (`hybrid`)** — runs dense E5 and BM25 keyword retrieval, combines their rank lists with reciprocal-rank fusion (RRF), then uses the same cross-encoder and second-pass title expansion as dense.
-3. **Query rewrite (`query_rewrite`)** — runs the hybrid pipeline, sends its top evidence to Gemini to propose a follow-up question only when the evidence supports an entity link, searches again for that question, then combines the original and follow-up evidence. This method needs a Gemini API key.
+Both-gold accuracy is the percentage of questions for which **both supporting paragraphs** appear in the final top-k. These are paragraph-retrieval metrics, not answer accuracy; answer-level metrics were not measured. Accuracy and F1 are shown side by side because F1 gives partial credit when only one of the two evidence paragraphs is found.
+
+| Method (200-question paired slice) | Both gold @2 | Both gold @5 | Both gold @10 | F1 @2 | F1 @5 | F1 @10 | Mean query latency | p90 query latency |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Dense E5 + reranker + 2-hop | 60.0% | 89.5% | 92.0% | 78.5% | 53.9% | 31.9% | 0.277 s | 0.374 s |
+| Hybrid E5 + BM25/RRF + reranker + 2-hop | 59.0% | 90.0% | 94.0% | 78.2% | 54.1% | 32.3% | 0.291 s | 0.408 s |
+| Hybrid + evidence-grounded Gemini rewrite | 59.0% | **94.0%** | **97.0%** | 78.2% | **55.1%** | **32.8%** | **4.740 s** | Not reported |
+
+Dense and hybrid mean/p90 are from the paired final-evaluation run; Gemini mean is from the successful-call benchmark. The rewrite report does not publish p90. Rewriting improved both-gold top-5 by **4.0 points** over hybrid (95% paired interval: +1.0 to +7.5); only 78/200 questions received a grounded follow-up. See the [benchmark](results/benchmark-results.md), [1,000-question final evaluation](results/final-evaluation.md), and [retrieval precision/recall/F1 report](results/retrieval-prf.md) for methods, uncertainty, and limitations.
+
+### Contextual retrieval ablation (1,000 questions)
+
+Free inbound-mention context improved candidate recall by **6–8 points** and reranked top-5 by about **4 points**, but final top-5 changed by **0.0 points** for hybrid and final top-10 by −0.2 points: the second hop already recovered those passages. On 200 fresh questions, local Qwen2.5-3B situated context showed no clear top-2 gain (+0.5 points; interval −1.0 to +2.5). These results do not support a final-ranking benefit from contextual retrieval in this two-hop setup.
 
 All methods share `intfloat/e5-base-v2` and the included hard-negative-trained cross-encoder. Device selection uses Apple MPS when available, then NVIDIA CUDA, then CPU.
+
+## Contextual retrieval (optional index-time context)
+
+`build_index.py --context inbound` appends, to each passage's indexed text, sentences from other passages that mention its title. `scripts/build_situated_context.py` instead writes Anthropic-style context from the full 2017 Wikipedia article with a local LLM, passed to the index builder with `--context-file`. Context feeds E5 and BM25 only.
+
+In a paired evaluation on 1,000 questions, inbound context raised candidate recall by 6–8 points and reranked top-5 by about 4 points, but **did not change final top-5**: the second hop already recovers those passages. LLM context showed no gain on fresh questions. Query rewriting remains the only method that raises final top-5. Full results, the final pipeline and limitations are in [the final evaluation](results/final-evaluation.md).
 
 ## Quick start
 
@@ -82,6 +103,8 @@ The script writes incremental per-question records, settings, a summary, and a M
 - `scripts/build_index.py` — build a local paragraph index.
 - `scripts/fix_macos_openmp.py` — macOS-only repair for duplicate OpenMP runtimes inside this virtual environment.
 - `scripts/compare_architectures.py` — resumable paired retrieval evaluation.
+- `scripts/compare_contextual.py` — paired benchmark of plain vs contextual indexes.
+- `src/rag/context.py` — leakage-free index-time context from inbound title mentions.
 - `models/reranker-hardneg/` — the 87 MiB fine-tuned cross-encoder checkpoint used by the reported benchmark.
 - `results/benchmark-results.md` — final benchmark and latency findings.
 

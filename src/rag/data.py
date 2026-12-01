@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from datasets import load_dataset
@@ -25,6 +25,9 @@ class Passage:
 
     title: str
     text: str
+    # Index-time context (contextual retrieval). Excluded from equality so a
+    # passage keeps its identity whether or not its index was enriched.
+    context: str = field(default="", compare=False)
 
     def to_document(self) -> str:
         """The string that actually gets embedded.
@@ -34,6 +37,11 @@ class Passage:
         about Arthur's Magazine), so we prepend it before encoding.
         """
         return f"{self.title}. {self.text}"
+
+    def to_index_text(self) -> str:
+        """What E5 and BM25 index. Context goes last so 512-token truncation
+        never cuts the original paragraph. Reranking still uses `to_document`."""
+        return f"{self.to_document()}\n{self.context}" if self.context else self.to_document()
 
 
 @dataclass(frozen=True)
@@ -93,14 +101,14 @@ def load_examples(split: str = "validation", limit: int = 200) -> list[Example]:
     return examples
 
 
-def load_passages(split: str = "validation", limit: int = 200) -> list[Passage]:
+def load_passages(split: str = "validation", limit: int = 200, offset: int = 0) -> list[Passage]:
     """Build the retrieval corpus from the same rows `load_examples` reads.
 
     Titles are unique in HotpotQA, so we deduplicate on title: the same
     paragraph often appears as a distractor for several different questions.
     """
     seen: dict[str, Passage] = {}
-    for row in _iter_rows(split, limit):
+    for row in list(_iter_rows(split, offset + limit))[offset:]:
         titles = row["context"]["title"]
         sentence_lists = row["context"]["sentences"]
         for title, sentences in zip(titles, sentence_lists):
